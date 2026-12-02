@@ -151,6 +151,8 @@ export interface Seller {
   hasDrivingRange?: boolean;
   /** Golf: about how many minutes a group takes to play a hole (default 13). Staff see how far a patron's hole has aged by it. */
   minutesPerHole?: number;
+  /** Founding Member scorecard pass marks, by measure (set by the Koop admin). */
+  pilotTargets?: Record<string, number>;
   streetAddress: string;
   city: string;
   state: string;
