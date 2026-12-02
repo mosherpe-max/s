@@ -196,6 +196,13 @@ service cloud.firestore {
       // that hasn't been locked yet) but never alter one afterward, so a
       // later fee-setting change or order edit can't silently rewrite a
       // day the venue already logged in their own books.
+      // How many people reached the ordering page, saw a menu, or were turned away, per day and service mode. Written only
+      // by the recordDemandEvent function; the venue's admin and the Koop team can read it.
+      match /demandDays/{day} {
+        allow read: if isSuperAdmin() || isVenueOwner(sellerId);
+        allow write: if false;
+      }
+
       match /dailySalesLocks/{lockId} {
         allow read: if isSuperAdmin() || isVenueOwner(sellerId);
         allow create: if isSuperAdmin() || isVenueOwner(sellerId);

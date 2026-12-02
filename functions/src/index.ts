@@ -19,6 +19,7 @@ import { pickSmsTemplate, renderSmsTemplate, templateUsesField, type SmsTemplate
 import { accountAction, applicationFeeCents, createDirectPaymentIntent, ensureWalletDomain, fetchChargeFees, planRefund, receiptDescription, receiptEmailFor, refundStatusFor, resolveVenueCustomer } from "./stripe-direct.js";
 import { reconcileOrderQueue, syncQueueEntry } from "./order-queue.js";
 import { DEMO_SEED_VENUES, generateDemoOrders } from "./demo-seed.js";
+import { demandDayKey, demandDayUpdate, validateDemandEvent, type DemandEvent, type TurnedAwayReason } from "./demand-events.js";
 import Stripe from 'stripe';
 import twilio from 'twilio';
 import webpush from 'web-push';
@@ -579,12 +580,14 @@ export const createPaymentIntent = onCall({
       const activeFlag = activeFlagByMode[menuType];
       const isVenueAuthorized = activeFlag && (sellerData?.menuTypes || []).includes(menuType) && !!sellerData?.[activeFlag];
       if (!isVenueAuthorized) {
+        await noteTurnedAway(sellerId, menuType, 'closed');
         throw new HttpsError('failed-precondition', 'This service is currently closed.');
       }
 
       const configDoc = await db.collection('solution').doc('config').get();
       const enabledModes: string[] | undefined = configDoc.data()?.enabledModes;
       if (enabledModes && !enabledModes.includes(menuType)) {
+        await noteTurnedAway(sellerId, menuType, 'closed');
         throw new HttpsError('failed-precondition', 'This service is currently closed.');
       }
 
@@ -592,6 +595,7 @@ export const createPaymentIntent = onCall({
         .where('activeMode', '==', menuType).get();
       const hasActiveStaff = staffSnap.docs.some(d => d.data()?.isActive !== false);
       if (!hasActiveStaff) {
+        await noteTurnedAway(sellerId, menuType, 'no_staff');
         throw new HttpsError('failed-precondition', 'No staff are currently available to take orders for this service.');
       }
 
@@ -609,6 +613,7 @@ export const createPaymentIntent = onCall({
         'Lane Delivery': 'lanedeliveryAutoThrottled',
       };
       if (sellerData?.[pausedFlagByMode[menuType]] || sellerData?.[throttledFlagByMode[menuType]]) {
+        await noteTurnedAway(sellerId, menuType, 'busy');
         throw new HttpsError('failed-precondition', 'Very busy right now - please try again shortly.');
       }
     }
@@ -887,6 +892,41 @@ export const applyStarterItems = onCall({ region: 'us-central1' }, async (reques
     if (err instanceof HttpsError) throw err;
     throw new HttpsError('internal', err.message || 'Failed to import menu item templates.');
   }
+});
+
+/**
+ * Adds one demand event to the venue's counters for today (sellers/{id}/demandDays/{yyyy-MM-dd}). Demo venues are not
+ * counted, so a sales demo never looks like real demand. Never throws: counting must not get in the way of an order.
+ */
+async function writeDemandEvent(event: DemandEvent): Promise<void> {
+  try {
+    if (event.sellerId.startsWith('demo-')) return;
+    const dayRef = db.collection('sellers').doc(event.sellerId).collection('demandDays').doc(demandDayKey(new Date()));
+    await dayRef.set(demandDayUpdate(event, demandDayKey(new Date()), (n) => FieldValue.increment(n)), { merge: true });
+  } catch (err) {
+    logger.warn('writeDemandEvent failed', err);
+  }
+}
+
+// A patron who tried to pay and was told the service is busy, closed or has no staff.
+async function noteTurnedAway(sellerId: unknown, menuType: unknown, reason: TurnedAwayReason): Promise<void> {
+  const checked = validateDemandEvent({ sellerId, type: 'turned_away', mode: menuType, reason, stage: 'checkout' });
+  if (checked.ok) await writeDemandEvent(checked.event);
+}
+
+/**
+ * recordDemandEvent
+ * Called by the patron's ordering page (no sign-in needed) to count a QR-code arrival, a menu view, or a patron turned
+ * away. Only a venue that exists is counted, and only known event types, modes and reasons are accepted. The patron
+ * screens send each kind once per visit, and staff or admin sessions send nothing, so the counts are for patrons.
+ */
+export const recordDemandEvent = onCall({ region: 'us-central1', maxInstances: 10 }, async (request) => {
+  const checked = validateDemandEvent(request.data);
+  if (!checked.ok) throw new HttpsError('invalid-argument', checked.message);
+  const sellerSnap = await db.collection('sellers').doc(checked.event.sellerId).get();
+  if (!sellerSnap.exists) throw new HttpsError('not-found', 'Venue not found.');
+  await writeDemandEvent(checked.event);
+  return { ok: true };
 });
 
 /**
