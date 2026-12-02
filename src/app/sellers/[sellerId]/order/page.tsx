@@ -3,9 +3,10 @@
 import { CLOSE_ON_DARK } from '@/components/ui/dialog';
 import { useState, use, useEffect, useMemo, Suspense } from 'react';
 import { isCategoryVisible } from '@/lib/category-visibility';
-import { isModePaused } from '@/lib/mode-status';
+import { isModePaused, modeUnavailableReason } from '@/lib/mode-status';
+import { trackDemand } from '@/lib/demand-events';
 import { collection, doc, query, where } from 'firebase/firestore';
-import { useFirestore, useCollection, useMemoFirebase, useDoc, useUser } from '@/firebase';
+import { useFirebaseApp, useFirestore, useCollection, useMemoFirebase, useDoc, useUser } from '@/firebase';
 import type { Seller, MenuItem, OrderItem, SolutionConfig, Venue, StaffMember, Order } from '@/lib/types';
 import { categories } from '@/lib/types';
 import { BuyerMenu } from '@/components/buyer-menu';
@@ -51,6 +52,7 @@ function BuyerOrderContent({ sellerId }: { sellerId: string }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { user } = useUser();
+  const firebaseApp = useFirebaseApp();
   const { toast } = useToast();
   const { orderItems, updateItem, clearCart, totalItems, total } = useCart();
   
@@ -218,6 +220,27 @@ function BuyerOrderContent({ sellerId }: { sellerId: string }) {
       }
     }
   }, [seller, solutionConfig, menuTypeFromUrl, isSellerLoading, staffList, isAccessValid]);
+
+  // Demand counters for the pilot: someone arriving by the QR code, seeing a menu they can order from, or being turned away.
+  // Each is counted once per visit; staff and admins trying the menu out are not counted (see lib/demand-events).
+  useEffect(() => {
+    if (!seller || isSellerLoading || !staffList || !isAccessValid) return;
+    if (keyParam && seller.qrSecret && keyParam === seller.qrSecret) {
+      trackDemand(firebaseApp, user, { sellerId, type: 'scan', mode: '' });
+    }
+    const offered = (seller.menuTypes || []).filter(t => AUTHORIZED_SERVICE_MODES.includes(t));
+    const reasonFor = (mode: string) => modeUnavailableReason(seller, mode, sellerId, { enabledModes: solutionConfig?.enabledModes, staff: staffList });
+    if (selectedMenuType) {
+      const reason = reasonFor(selectedMenuType);
+      if (reason) trackDemand(firebaseApp, user, { sellerId, type: 'turned_away', mode: selectedMenuType, reason });
+      else if (isModeAvailable(selectedMenuType)) trackDemand(firebaseApp, user, { sellerId, type: 'menu_view', mode: selectedMenuType });
+    } else if (offered.length > 0 && !offered.some(t => isModeAvailable(t))) {
+      // Arrived with no service mode chosen and nothing at all open: count it against the venue's main mode.
+      const mode = offered[0];
+      const reason = reasonFor(mode);
+      if (reason) trackDemand(firebaseApp, user, { sellerId, type: 'turned_away', mode, reason });
+    }
+  }, [seller, isSellerLoading, staffList, isAccessValid, keyParam, selectedMenuType, solutionConfig, user, firebaseApp, sellerId]);
 
   useEffect(() => {
     const options = { root: null, rootMargin: '-160px 0px -50% 0px', threshold: 0 };
