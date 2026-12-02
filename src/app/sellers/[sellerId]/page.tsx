@@ -74,6 +74,7 @@ import {
   Coins,
   TrendingUp,
   ThumbsUp,
+  Target,
   ThumbsDown
 } from 'lucide-react';
 import Image from 'next/image';
@@ -144,6 +145,8 @@ import { TipsReport } from '@/components/tips-report';
 import { SeasonDataPanel } from '@/components/season-data-panel';
 import { RatingsPanel } from '@/components/ratings-panel';
 import { DashboardAttention, SatisfactionCard } from '@/components/dashboard-attention';
+import { PilotScorecard } from '@/components/pilot-scorecard';
+import type { MetricKey } from '@/lib/pilot-scorecard';
 import { needsAttention } from '@/lib/ratings';
 import { koopMonthlySales, missingRoundsMonth, type SeasonRecord } from '@/lib/season-data';
 import { RefundOrder } from '@/components/refund-order-dialog';
@@ -954,6 +957,14 @@ export default function VenueAdminPage({ params }: { params: Promise<{ sellerId:
     }
   };
 
+  // The Koop admin's pass marks for the Founding Member scorecard (see lib/pilot-scorecard).
+  const handleSavePassMarks = (marks: Partial<Record<MetricKey, number>>) => {
+    if (!firestore || !sellerId) return;
+    updateDoc(doc(firestore, 'sellers', sellerId), { pilotTargets: marks, updatedAt: serverTimestamp() })
+      .then(() => toast({ title: 'Pass marks saved' }))
+      .catch(() => toast({ variant: 'destructive', title: 'Could not save', description: 'The pass marks were not saved. Please try again.' }));
+  };
+
   const handleUpdateField = (field: string, value: any) => {
     if (!firestore || !sellerId) return;
     const docRef = doc(firestore, 'sellers', sellerId);
@@ -1183,6 +1194,7 @@ export default function VenueAdminPage({ params }: { params: Promise<{ sellerId:
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { id: "analytics", label: "Analytics", icon: BarChart3 },
     { id: "orders", label: "Fulfillment Log", icon: ClipboardCheck },
+    { id: "scorecard", label: "Scorecard", icon: Target },
     { id: "ratings", label: "Ratings", icon: ThumbsUp },
     { id: "modes", label: "Service Modes", icon: Zap },
     { id: "menu", label: "Menu Items", icon: UtensilsCrossed },
@@ -1454,6 +1466,19 @@ export default function VenueAdminPage({ params }: { params: Promise<{ sellerId:
 
               {activeNav === 'patrons' && <PatronList orders={orders} courseName={seller?.courseName} />}
 
+              {activeNav === 'scorecard' && (
+                <PilotScorecard
+                  sellerId={sellerId}
+                  seller={seller}
+                  orders={orders || []}
+                  seasonRecords={seasonRecords || []}
+                  ackLimitSeconds={(mode) => seller?.orderThresholds?.[mode]?.maxOrderAcknowledgeSeconds ?? solutionConfig?.orderThresholds?.[mode]?.maxOrderAcknowledgeSeconds ?? 120}
+                  passMarks={seller?.pilotTargets}
+                  canSetPassMarks={user?.uid === SUPER_ADMIN_ID}
+                  onSavePassMarks={handleSavePassMarks}
+                  onOpenRounds={() => setActiveNav('dollars-per-round')}
+                />
+              )}
               {activeNav === 'ratings' && <RatingsPanel orders={orders || []} />}
               {activeNav === 'dollars-per-round' && <SeasonDataPanel sellerId={sellerId} orders={orders || []} />}
               {activeNav === 'tips-report' && <TipsReport orders={orders} menuTypes={seller?.menuTypes || []} courseName={seller?.courseName} />}
