@@ -15,7 +15,8 @@ import {
   Library,
   Receipt,
   BarChart3,
-  UsersRound
+  UsersRound,
+  Gauge
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn, getDisplayNameFromEmail } from '@/lib/utils';
@@ -40,6 +41,7 @@ const NAV_ITEMS: { id: string; label: string; icon: React.ElementType; href: str
   { id: "venues", label: "Venue Registry", icon: Store, href: "/admin/venues" },
   { id: "sales-report", label: "Sales Report", icon: Receipt, href: "/admin/sales-report" },
   { id: "analytics", label: "Analytics", icon: BarChart3, href: "/admin/analytics" },
+  { id: "founding-scorecard", label: "Founding Scorecard", icon: Gauge, href: "/admin/founding-scorecard" },
   { id: "patrons", label: "Patrons", icon: UsersRound, href: "/admin/patrons" },
   { id: "libraries", label: "Global Libraries", icon: Library, href: "/admin/libraries" },
   { id: "system", label: "System Config", icon: Settings2, href: "/admin/system", superAdminOnly: true }
