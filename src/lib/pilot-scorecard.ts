@@ -39,6 +39,11 @@ export function rangeDays(range: ScorecardRange, todayKey: string, earliestKey?:
   return { from: isoOf(toUtc(todayKey) - (n - 1) * DAY_MS), to: todayKey };
 }
 
+// The last n days ending on todayKey, inclusive (n = 7 gives today and the six days before).
+export function lastDays(todayKey: string, n: number): { from: string; to: string } {
+  return { from: isoOf(toUtc(todayKey) - (Math.max(1, Math.round(n)) - 1) * DAY_MS), to: todayKey };
+}
+
 export interface RoundsInRange { rounds: number | null; approximate: boolean; missingDays: number; totalDays: number; coveredDays: string[] }
 
 // Rounds played between two days, from whatever the course gave us. Each day uses the most exact figure there is: that day's
